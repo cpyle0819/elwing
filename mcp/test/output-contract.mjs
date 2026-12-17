@@ -35,7 +35,14 @@ export async function exerciseOutputSchemas(client, extraCalls = {}) {
     operations: [
       { op: 'upsert_node', id: 'worker', service: 'lambda', name: 'Resize photos' },
       { op: 'upsert_node', id: 'bucket', service: 's3', name: 'Photo archive' },
-      { op: 'upsert_edge', id: 'save', source: 'worker', target: 'bucket', verb: 'writes to' },
+      {
+        op: 'upsert_edge',
+        id: 'save',
+        source: 'worker',
+        target: 'bucket',
+        verb: 'writes to',
+        color: '#c2410c',
+      },
       { op: 'arrange' },
     ],
   });

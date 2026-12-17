@@ -176,6 +176,12 @@ export function removeNode(doc, id) {
   doc.edges = doc.edges.filter((e) => e.source !== id && e.target !== id);
   sizeGroups(doc);
 }
+// Lower-cases each edge colour in place; validateDocument does the same after checking them.
+export function normalizeEdgeColors(doc) {
+  for (const edge of doc?.edges ?? [])
+    if (typeof edge?.color === 'string') edge.color = edge.color.toLowerCase();
+  return doc;
+}
 export function validateDocument(doc, services) {
   validateDocumentShape(doc);
   const ids = new Set(),
@@ -321,6 +327,8 @@ function validateImportedRelationships(edges, ids, nodes) {
           !['flow', 'read', 'write', 'reference'].includes(edge.connectionType)))
     )
       throw Error('Invalid relationship in diagram.');
+    // Colours are stored in lower case, as edits store them, so equal colours compare equal.
+    if (edge.color !== undefined) edge.color = edge.color.toLowerCase();
     edgeIds.add(edge.id);
     combinations.add(key);
   }

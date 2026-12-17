@@ -5,6 +5,7 @@ import { diagramSvg } from '../diagram/image-export.js';
 import { createDiagramRenderer } from '../render/svg-renderer.js';
 import { nodeWidth, nodeHeight } from '../diagram/groups.js';
 import { connectorEdges } from '../diagram/diagram-presentation.js';
+import { applyOperations } from '../operations/diagram-operations.js';
 
 const graph = {
   version: 1,
@@ -159,4 +160,22 @@ test('scene background follows the requested colour and rejects invalid values',
     () => diagramExcalidraw(graph, renderer, { ...options, background: 'red' }),
     /Invalid background/,
   );
+});
+
+// A colour set by set_edge_color reaches the SVG line and the Excalidraw arrow unchanged.
+test('edges recoloured by operations export in that colour', () => {
+  const plain = {
+    ...graph,
+    nodes: graph.nodes.filter((node) => node.id !== 'custom'),
+    edges: graph.edges.filter((edge) => edge.id !== 'route'),
+  };
+  const coloured = applyOperations(
+    plain,
+    [{ op: 'set_edge_color', id: 'write', color: '#ABC' }],
+    ['lambda', 's3'],
+  );
+  assert.ok(diagramSvg(coloured, renderer, options).svg.includes('stroke="#aabbcc"'));
+  const { elements } = JSON.parse(diagramExcalidraw(coloured, renderer, options).text);
+  const arrows = elements.filter((element) => element.strokeColor === '#aabbcc');
+  assert.ok(arrows.some((element) => element.type === 'arrow'));
 });

@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { inflateSync } from 'node:zlib';
 import { Client } from '@modelcontextprotocol/client';
 import { InMemoryTransport } from '@modelcontextprotocol/server';
@@ -92,4 +93,29 @@ test('invalid backgrounds are rejected before rendering', async (t) => {
   );
   assert.equal(exportBackground(undefined), 'transparent');
   assert.equal(exportBackground(null), 'transparent');
+});
+
+// Addresses name the exact embedded bytes, including the normalised background.
+test('export addresses distinguish backgrounds and identify repeatable render bytes', async (t) => {
+  const { exportAs } = await setup(t);
+  for (const format of ['png', 'svg', 'excalidraw']) {
+    const transparent = await exportAs(format);
+    const white = await exportAs(format, '#fff');
+    const repeated = await exportAs(format, '#FFFFFF');
+    assert.notEqual(transparent.resource.uri, white.resource.uri, `${format} background collision`);
+    assert.equal(white.resource.uri, repeated.resource.uri, `${format} equivalent background`);
+    assert.deepEqual(white.resource, repeated.resource);
+    const bytes =
+      format === 'png'
+        ? Buffer.from(white.resource.blob, 'base64')
+        : Buffer.from(white.resource.text, 'utf8');
+    const digest = createHash('sha256').update(bytes).digest('hex').slice(0, 12);
+    assert.equal(new URL(white.resource.uri).hash, '', 'hex colour must not become a URI fragment');
+    assert.ok(
+      white.resource.uri.endsWith(
+        `/%23ffffff/${digest}/${white.result.structuredContent.filename}`,
+      ),
+    );
+    assert.match(transparent.resource.uri, /\/transparent\/[0-9a-f]{12}\//);
+  }
 });

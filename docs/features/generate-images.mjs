@@ -176,6 +176,12 @@ try {
   await save(exports, 'sharing/images/background-transparent.png', 'png', null);
   await save(exports, 'sharing/images/background-white.png', 'png', '#ffffff');
   await save(exports, 'sharing/images/background-tinted.png', 'png', '#eef3fb');
+
+  await apply(
+    exports,
+    ['e4', 'e5', 'e6'].map((id) => ({ op: 'set_edge_color', id, color: '#c2410c' })),
+  );
+  await save(exports, 'diagrams/images/connection-colours-photo-uploads.png');
 } finally {
   await client.close();
   await rm(dataDir, { recursive: true, force: true });

@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { validateDocument } from 'elwing-diagram-engine/diagram/model';
+import { normalizeEdgeColors, validateDocument } from 'elwing-diagram-engine/diagram/model';
 import { relationshipFeedback } from 'elwing-diagram-engine/catalog/graph';
 import { applyOperations } from 'elwing-diagram-engine/agent/operations';
 import { operationsSchema } from 'elwing-diagram-engine/agent/tools';
@@ -106,7 +106,10 @@ export function validate(document: Diagram, serviceIds: string[]) {
   }
 }
 
+// Lower-cases the stored edge colours first, so a diagram saved before colours were normalised
+// reports changed:false for a no-op batch and compares equal to a re-sent colour.
 export function applyDocument(original: Diagram, operations: any[], serviceIds: string[]) {
+  normalizeEdgeColors(original);
   let document: Diagram;
   try {
     document = applyOperations(original, operations, serviceIds);

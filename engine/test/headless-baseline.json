@@ -32,5 +32,5 @@
   "relationshipIssues": [
     "Edge bad: Worker → Queue: “invokes” is not documented in this catalog for lambda → sqs. Choose: sends to, reads from. Source type: general service; target type: general service. Allowed verbs for these exact nodes: sends to, reads from. With optional resourceType fields omitted on both endpoints, the service-level verbs are: sends to, reads from. Reconsider optional granularity, endpoints, and the operation; do not disguise an invalid operation as Custom."
   ],
-  "designRulesSha256": "fd22665e2dd4cd66fc9ed1b1c570faf9ce4a3ebada3c467b7165296379f170af"
+  "designRulesSha256": "2d406d63b9a7c8c5450b064828090da5e44e693b297b2244d54042689bff0e36"
 }

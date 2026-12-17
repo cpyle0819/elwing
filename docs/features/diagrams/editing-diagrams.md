@@ -36,6 +36,7 @@ arrows and their labels, is unchanged.
 | Rename the diagram                          | "Call this diagram Photo service v2."              |
 | Rearrange everything                        | "Tidy the layout."                                 |
 | Add or remove a badge                       | See [Badges](badges.md).                           |
+| Colour a connection or remove its colour    | See [Connection colours](connection-colours.md).   |
 
 If you don't remember the diagram's name, ask the agent to [list your
 diagrams](../management/manage-diagrams.md) first.

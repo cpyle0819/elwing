@@ -8,6 +8,9 @@ const object = (properties, required = Object.keys(properties)) => ({
 });
 const coordinate = { type: 'number', minimum: -100000, maximum: 100000 };
 const optionalId = { anyOf: [text(), { type: 'null' }] };
+const edgeColor = {
+  anyOf: [{ type: 'string', pattern: '^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$' }, { type: 'null' }],
+};
 const operation = (op, properties, required = Object.keys(properties)) =>
   object({ op: { const: op }, ...properties }, ['op', ...required]);
 export const operationsSchema = {
@@ -56,10 +59,12 @@ export const operationsSchema = {
           label: text(240),
           sourceSide: { enum: ['auto', 'top', 'bottom', 'left', 'right'] },
           targetSide: { enum: ['auto', 'top', 'bottom', 'left', 'right'] },
+          color: edgeColor,
         },
         ['id', 'source', 'target', 'verb'],
       ),
       operation('remove_edge', { id: text() }),
+      operation('set_edge_color', { id: text(), color: edgeColor }),
       operation('set_group', {
         id: text(),
         name: text(60),

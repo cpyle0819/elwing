@@ -42,7 +42,7 @@ const diagram = applyOperations(
 console.log(JSON.stringify({ diagram, findings: checkReadability(diagram) }, null, 2));
 ```
 
-`applyOperations` clones its input and returns a validated document. If any operation or validation fails, it throws and leaves the input unchanged. The operations are `upsert_node`, `remove_node`, `upsert_edge`, `remove_edge`, `set_group`, `move_group`, `rename_diagram`, and `arrange`. Callers own persistence, concurrent-write checks, and retries.
+`applyOperations` clones its input and returns a validated document. If any operation or validation fails, it throws and leaves the input unchanged. The operations are `upsert_node`, `remove_node`, `upsert_edge`, `remove_edge`, `set_edge_color`, `set_group`, `move_group`, `rename_diagram`, and `arrange`. Callers own persistence, concurrent-write checks, and retries.
 
 ## Main entry points
 

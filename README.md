@@ -59,6 +59,7 @@ Start with the [feature guide](docs/features/README.md).
 | [Flow charts](docs/features/diagrams/flow-charts.md) | Describe a process and get a top-to-bottom flow chart with decisions and labelled branches. |
 | [Edit an existing diagram](docs/features/diagrams/editing-diagrams.md) | Add, rename, connect, regroup or rearrange parts of a saved diagram in one all-or-nothing change. |
 | [Badges](docs/features/diagrams/badges.md) | Mark new or changed resources with a coloured corner label. |
+| [Connection colours](docs/features/diagrams/connection-colours.md) | Colour arrows to tell flows apart, or put them back to grey. |
 | [Readability checks](docs/features/quality/readability-checks.md) | Find overlapping cards, vague or duplicate names and disconnected resources before you share. |
 | [Export images and files](docs/features/sharing/exports.md) | Get SVG, PNG or an editable Excalidraw file. |
 | [Background colours](docs/features/sharing/backgrounds.md) | Keep the default transparent page or pick a colour for slides and documents. |

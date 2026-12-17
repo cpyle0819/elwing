@@ -43,6 +43,66 @@ export function storageContract(name, fixture) {
     await rejects(store.delete(owner, { ...deletion, mutationId: randomUUID() }), 'NOT_FOUND');
     assert.deepEqual((await store.list(owner)).items, []);
   });
+  test(`${name}: edge colours set, repeat without change and clear`, async (t) => {
+    const { store, owner } = await fixture(t);
+    const made = await store.create(owner, create('Colours'));
+    const built = await store.apply(owner, {
+      ...target(made),
+      mutationId: randomUUID(),
+      operations: [
+        { op: 'upsert_node', id: 'worker', service: 'lambda', name: 'Worker' },
+        { op: 'upsert_node', id: 'bucket', service: 's3', name: 'Archive' },
+        { op: 'upsert_edge', id: 'save', source: 'worker', target: 'bucket', verb: 'writes to' },
+      ],
+    });
+    const recolour = (revision, color) =>
+      store.apply(owner, {
+        diagramId: made.diagramId,
+        expectedRevision: revision,
+        mutationId: randomUUID(),
+        operations: [{ op: 'set_edge_color', id: 'save', color }],
+      });
+    const coloured = await recolour(built.revision, '#C41');
+    assert.equal(coloured.changed, true);
+    assert.equal(coloured.revision, built.revision + 1);
+    const edge = async () => (await store.get(owner, made.diagramId)).document.edges[0];
+    assert.equal((await edge()).color, '#cc4411');
+    const repeated = await recolour(coloured.revision, '#cc4411');
+    assert.equal(repeated.changed, false);
+    assert.equal(repeated.revision, coloured.revision);
+    const cleared = await recolour(coloured.revision, null);
+    assert.equal(cleared.changed, true);
+    assert.equal('color' in (await edge()), false);
+  });
+
+  test(`${name}: imported edge colours are stored in lower case`, async (t) => {
+    const { store, owner } = await fixture(t);
+    const document = {
+      version: 1,
+      title: 'Imported',
+      nodes: [
+        { id: 'worker', service: 'lambda', name: 'Worker', x: 0, y: 0 },
+        { id: 'table', service: 'dynamodb', name: 'Table', x: 400, y: 0 },
+      ],
+      edges: [
+        { id: 'read', source: 'worker', target: 'table', verb: 'reads from', color: '#C2410C' },
+        { id: 'write', source: 'worker', target: 'table', verb: 'writes to', color: '#C2410C' },
+      ],
+    };
+    const made = await store.create(owner, { ...create('Imported'), document });
+    const colours = async () =>
+      (await store.get(owner, made.diagramId)).document.edges.map((edge) => edge.color);
+    assert.deepEqual(await colours(), ['#c2410c', '#c2410c']);
+    const resent = await store.apply(owner, {
+      ...target(made),
+      mutationId: randomUUID(),
+      operations: [{ op: 'set_edge_color', id: 'write', color: '#C2410C' }],
+    });
+    assert.equal(resent.changed, false);
+    assert.equal(resent.revision, made.revision);
+    assert.deepEqual(await colours(), ['#c2410c', '#c2410c']);
+  });
+
   test(`${name}: ordered pagination, cursor ownership and input bounds`, async (t) => {
     const { store, owner } = await fixture(t);
     const made = [];

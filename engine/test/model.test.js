@@ -6,6 +6,7 @@ import {
   updateRelationship,
   removeNode,
   validateDocument,
+  normalizeEdgeColors,
   arrange,
   route,
   compactLayout,
@@ -256,13 +257,26 @@ test('relationship edits reset manual routing only when attachments change', () 
   assert.equal(edge.waypoints, undefined);
 });
 
-// Imported overrides accept only six-digit hex colors, preventing unsafe SVG style interpolation.
+// Imported overrides accept only six-digit hex colors, preventing unsafe SVG style interpolation,
+// and are stored in lower case as edits store them.
 test('connector colors validate on import', () => {
   const doc = starter();
   doc.edges[0].color = '#aB1234';
-  assert.equal(validateDocument(doc, services).edges[0].color, '#aB1234');
+  assert.equal(validateDocument(doc, services).edges[0].color, '#ab1234');
+  assert.equal(doc.edges[0].color, '#ab1234');
+  assert.equal(doc.edges[1].color, undefined);
   for (const color of ['red', '#123', '#123456;stroke:red', {}, null]) {
     doc.edges[0].color = color;
     assert.throws(() => validateDocument(doc, services), /Invalid relationship/);
   }
+});
+
+// Stored diagrams are lower-cased before an edit, leaving uncoloured edges alone.
+test('normalizeEdgeColors lower-cases colours in place', () => {
+  const doc = starter();
+  doc.edges[0].color = '#C2410C';
+  const before = structuredClone(doc.edges.slice(1));
+  assert.equal(normalizeEdgeColors(doc), doc);
+  assert.equal(doc.edges[0].color, '#c2410c');
+  assert.deepEqual(doc.edges.slice(1), before);
 });

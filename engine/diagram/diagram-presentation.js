@@ -16,7 +16,7 @@ export function connectorEdges(edges) {
     const pair = pairs.get(JSON.stringify([edge.source, edge.target]));
     if (
       pair?.['reads from'] &&
-      pair['reads from'].color === pair['writes to']?.color &&
+      pair['reads from'].color?.toLowerCase() === pair['writes to']?.color?.toLowerCase() &&
       pair?.['writes to'] &&
       JSON.stringify(pair['reads from'].waypoints) === JSON.stringify(pair['writes to'].waypoints)
     ) {

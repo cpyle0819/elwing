@@ -7,6 +7,7 @@ import {
 } from '../diagram/model.js';
 import { sizeGroups, isGroup, movingNodes } from '../diagram/groups.js';
 import { relationshipIssue } from '../catalog/relationship-rules.js';
+import { normalizeBadgeColor } from '../diagram/badge.js';
 
 const fail = (message) => {
   throw Error(message);
@@ -14,9 +15,19 @@ const fail = (message) => {
 const find = (items, id, kind) =>
   items.find((item) => item.id === id) ||
   fail(`${kind} ${id} does not exist. Read the current diagram before editing.`);
+function setEdgeColor(edge, color) {
+  if (color === undefined) return;
+  if (color === null) return void delete edge.color;
+  edge.color =
+    normalizeBadgeColor(color) ??
+    fail(
+      'Invalid connection colour. Use a hex colour such as #c2410c or #c41, or null for the default colour.',
+    );
+}
 const semanticNode = (node) => JSON.stringify([node?.service, node?.resourceType]);
 
 // Existing edges survive unrelated edits; changed notation must satisfy current catalog rules.
+// An edge's colour is not notation, so recolouring never re-checks the catalog.
 export function applyOperations(original, operations, serviceIds) {
   const diagram = structuredClone(original);
   const previousNodes = new Map(original.nodes.map((node) => [node.id, node]));
@@ -59,9 +70,15 @@ export function applyOperations(original, operations, serviceIds) {
         );
       else
         addRelationship(diagram, args.source, args.verb, args.target, args.id, args.label, sides);
+      setEdgeColor(
+        diagram.edges.find((edge) => edge.id === args.id),
+        args.color,
+      );
     } else if (op === 'remove_edge') {
       find(diagram.edges, args.id, 'Connection');
       diagram.edges = diagram.edges.filter((edge) => edge.id !== args.id);
+    } else if (op === 'set_edge_color') {
+      setEdgeColor(find(diagram.edges, args.id, 'Connection'), args.color);
     } else if (op === 'set_group') {
       let group = diagram.nodes.find((node) => node.id === args.id);
       if (group && !isGroup(group)) fail('The group ID already belongs to a resource.');
@@ -95,10 +112,11 @@ export function applyOperations(original, operations, serviceIds) {
   sizeGroups(diagram);
   validateDocument(diagram, serviceIds);
   const nodes = new Map(diagram.nodes.map((node) => [node.id, node]));
+  const notation = ({ color, ...rest } = {}) => JSON.stringify(rest);
   for (const edge of diagram.edges) {
     const old = previousEdges.get(edge.id);
     if (
-      JSON.stringify(old) !== JSON.stringify(edge) ||
+      notation(old) !== notation(edge) ||
       semanticNode(nodes.get(edge.source)) !== semanticNode(previousNodes.get(edge.source)) ||
       semanticNode(nodes.get(edge.target)) !== semanticNode(previousNodes.get(edge.target))
     ) {

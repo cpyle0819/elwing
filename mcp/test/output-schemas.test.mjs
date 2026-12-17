@@ -95,6 +95,46 @@ test('engine validation messages still reach the client as INVALID_DIAGRAM', asy
   assert.match(result.message, /Invalid/);
 });
 
+// Colours outside the advertised hex pattern never reach the engine.
+test('an invalid edge colour is rejected as schema-invalid input', async (t) => {
+  const { store, owner } = await localFixture(t);
+  const client = await connect(t, { store }, owner);
+  const made = await store.create(owner, { title: 'Colour', mutationId: crypto.randomUUID() });
+  const operations = [
+    { op: 'upsert_node', id: 'worker', service: 'lambda', name: 'Worker' },
+    { op: 'upsert_node', id: 'bucket', service: 's3', name: 'Archive' },
+    {
+      op: 'upsert_edge',
+      id: 'save',
+      source: 'worker',
+      target: 'bucket',
+      verb: 'writes to',
+      color: 'red',
+    },
+  ];
+  let response;
+  try {
+    response = await client.callTool({
+      name: 'elwing_apply_diagram_changes',
+      arguments: {
+        diagramId: made.diagramId,
+        expectedRevision: made.revision,
+        mutationId: crypto.randomUUID(),
+        operations,
+      },
+    });
+  } catch (error) {
+    response = { isError: true, content: [{ type: 'text', text: String(error?.message) }] };
+  }
+  assert.equal(response.isError, true);
+  // The schema pattern must reject the colour before the engine sees it.
+  const message = response.content.map((part) => part.text).join('\n');
+  assert.match(message, /Input validation error/);
+  assert.match(message, /color must match pattern/);
+  assert.doesNotMatch(message, /Invalid connection colour|INVALID_DIAGRAM/);
+  assert.equal((await store.get(owner, made.diagramId)).revision, made.revision);
+});
+
 test('rendering failures return a fixed INVALID_DIAGRAM message', async (t) => {
   const { store, owner } = await localFixture(t);
   const leaky = async () => {

@@ -17,6 +17,8 @@ language; it chooses the Elwing tools.
 - [Edit an existing diagram](diagrams/editing-diagrams.md): add, rename, connect, regroup or
   rearrange parts of a saved diagram.
 - [Badges](diagrams/badges.md): mark new or changed resources with a coloured corner label.
+- [Connection colours](diagrams/connection-colours.md): colour arrows to tell flows apart, or put
+  them back to grey.
 
 ## Check quality
 

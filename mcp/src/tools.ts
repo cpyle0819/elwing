@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { McpServer, fromJsonSchema } from '@modelcontextprotocol/server';
 import { operationsSchema } from 'elwing-diagram-engine/agent/tools';
 import { readabilityGuide, checkReadability } from 'elwing-diagram-engine/agent/readability';
@@ -102,6 +103,8 @@ const outputSchemas: Record<string, any> = {
       diagramId: text,
       background: text,
       filePath: text,
+      downloadUrl: text,
+      sha256: text,
     },
     ['filename', 'mimeType', 'width', 'height', 'revision', 'diagramId', 'background'],
   ),
@@ -138,9 +141,11 @@ const operationHelp: Record<string, string> = {
   remove_node:
     'Remove an existing resource or group and its incident edges. Removing a group preserves member nodes and clears their membership. Missing element IDs fail the whole batch.',
   upsert_edge:
-    'Create or update a directed relationship between two different existing nodes. Standard verbs must match catalog-approved source/verb/target combinations; invalid or duplicate relationships fail the batch. Edges touching flowchart shapes use verb "flow" with an optional label. The engine accepts custom notation with a nonblank label without checking catalog relationships; the design rules still prohibit using it to disguise an invalid AWS relationship.',
+    'Create or update a directed relationship between two different existing nodes. Standard verbs must match catalog-approved source/verb/target combinations; invalid or duplicate relationships fail the batch. Edges touching flowchart shapes use verb "flow" with an optional label. The engine accepts custom notation with a nonblank label without checking catalog relationships; the design rules still prohibit using it to disguise an invalid AWS relationship. Optional color sets the line colour; omission keeps an existing colour and null clears it. Use set_edge_color to recolour without restating the relationship.',
   remove_edge:
     'Remove one existing relationship by its stable edge ID. A missing edge fails the whole batch.',
+  set_edge_color:
+    'Set or clear the colour of one existing edge by ID without changing its endpoints, verb, label, sides or bends. Works on every existing edge, including retained edges the catalog no longer documents. A missing edge fails the whole batch.',
   set_group:
     'Create or rename a group and replace its complete membership list. Members must be existing non-group nodes; nested groups and IDs already used by a resource are rejected. Bounds are calculated automatically.',
   move_group:
@@ -199,9 +204,16 @@ const operationFields: Record<string, Record<string, string>> = {
   },
   upsert_edge: {
     id: 'Required stable edge ID string, 1–100 characters, e.g. "save"; not a node ID, label or diagramId. Choose a new ID to create an edge, or use its current ID to update it. No default. IDs are unique among edges; source, target and verb are required on every update.',
+    color:
+      'Line colour as a hex string, #RRGGBB or #RGB, e.g. "#c2410c", stored as lower-case six digits, or null to remove it. Colours the line, arrowhead and label in SVG, PNG and Excalidraw exports. Omission preserves an existing colour or leaves a new edge on the default grey #718894. A reads from/writes to pair between the same resources combines into one connector only when both colours match. Choose a colour that contrasts with the export background.',
   },
   remove_edge: {
     id: 'Required existing edge ID string, 1–100 characters, e.g. "save"; not a node ID, label or diagramId. No default. A missing edge ID rejects the batch; endpoint nodes remain.',
+  },
+  set_edge_color: {
+    id: 'Required existing edge ID string, 1–100 characters, e.g. "save"; not a node ID, label or diagramId. No default. A missing edge ID rejects the batch. Only the colour changes.',
+    color:
+      'Line colour as a hex string, #RRGGBB or #RGB, e.g. "#c2410c", stored as lower-case six digits, or null to restore the default grey #718894. No default. Colours the line, arrowhead and label in SVG, PNG and Excalidraw exports. A reads from/writes to pair between the same resources combines into one connector only when both colours match. Choose a colour that contrasts with the export background.',
   },
   set_group: {
     id: 'Required stable group ID string, 1–100 characters, e.g. "backend"; not its display name or diagramId. Choose a new ID to create a group, or use its current ID to replace its name and membership. No default. An ID already belonging to a resource node is rejected.',
@@ -323,7 +335,7 @@ export const toolDefinitions = [
             items: {
               type: 'object',
               description:
-                'Edge object in an Elwing diagram document (format version 1); e.g. {"id":"save","source":"processor","target":"bucket","verb":"writes to"}. Required: id (unique nonempty edge ID string), source/target (distinct existing node IDs), verb (supported relationship string). For custom verb, label is required (nonblank text, 1–240 characters); flow edges (required on any edge touching a flowchart shape) may carry an optional label; other edges cannot carry label. Optional: sourceSide/targetSide (custom/flow-only auto/top/bottom/left/right, automatic if omitted), connectionType (custom-only flow/read/write/reference, flow when omitted), waypoints (up to 100 {x,y} finite canvas points in -100000..100000; e.g. [{"x":120,"y":80}]), color (six-digit hex string, e.g. "#123abc"). Omitted bends/sizing use engine defaults. Duplicate connections are rejected. Import validation preserves supported existing verbs; catalog guides new relationships.',
+                'Edge object in an Elwing diagram document (format version 1); e.g. {"id":"save","source":"processor","target":"bucket","verb":"writes to"}. Required: id (unique nonempty edge ID string), source/target (distinct existing node IDs), verb (supported relationship string). For custom verb, label is required (nonblank text, 1–240 characters); flow edges (required on any edge touching a flowchart shape) may carry an optional label; other edges cannot carry label. Optional: sourceSide/targetSide (custom/flow-only auto/top/bottom/left/right, automatic if omitted), connectionType (custom-only flow/read/write/reference, flow when omitted), waypoints (up to 100 {x,y} finite canvas points in -100000..100000; e.g. [{"x":120,"y":80}]), color (six-digit hex string, e.g. "#123abc", stored in lower case; the short #RGB form is accepted only by edit operations). Omitted bends/sizing use engine defaults. Duplicate connections are rejected. Import validation preserves supported existing verbs; catalog guides new relationships.',
             },
           },
         },
@@ -363,7 +375,7 @@ export const toolDefinitions = [
   ),
   tool(
     'apply_diagram_changes',
-    'Use when the user asks to add, change, connect, group, move, rename or rearrange diagram content. Edit one existing diagram using an ordered, all-or-nothing operation batch; use create_diagram for a new diagram and delete_diagram for whole-diagram deletion. First read readability_guide, relevant catalog entries and get_diagram. All four inputs are required: diagramId, expectedRevision, mutationId and operations. Maximum 1200 operations and 2 MB; invalid operations roll back the entire batch. Upserts preserve unspecified node fields/icons; remove_node also removes incident edges but preserves group members. set_group replaces membership; move_group translates members; arrange explicitly repositions the whole diagram. Returns {diagramId:string,revision:integer,changed:boolean,operationsApplied:integer} as structuredContent and JSON text. Empty/no-op batches return changed:false and unchanged revision. Run check_readability after arranging, then export. Relationship errors include repair guidance and allowed verbs; never disguise invalid AWS relationships as custom. Stale revision returns CONFLICT with currentRevision when available.' +
+    'Use when the user asks to add, change, connect, recolour, group, move, rename or rearrange diagram content. Edit one existing diagram using an ordered, all-or-nothing operation batch; use create_diagram for a new diagram and delete_diagram for whole-diagram deletion. First read readability_guide, relevant catalog entries and get_diagram. All four inputs are required: diagramId, expectedRevision, mutationId and operations. Maximum 1200 operations and 2 MB; invalid operations roll back the entire batch. Upserts preserve unspecified node fields/icons; remove_node also removes incident edges but preserves group members. set_group replaces membership; move_group translates members; arrange explicitly repositions the whole diagram. set_edge_color changes only the colour of an edge. Returns {diagramId:string,revision:integer,changed:boolean,operationsApplied:integer} as structuredContent and JSON text. Empty/no-op batches return changed:false and unchanged revision. Run check_readability after arranging, then export. Relationship errors include repair guidance and allowed verbs; never disguise invalid AWS relationships as custom. Stale revision returns CONFLICT with currentRevision when available.' +
       readErrors +
       writeErrors,
     { diagramId: id, expectedRevision, mutationId, operations: documentedOperations },
@@ -416,7 +428,7 @@ export const toolDefinitions = [
   ),
   tool(
     'export_diagram',
-    'Use when the user asks for an image, file, download or shareable picture of a diagram, usually after elwing_check_readability. Render the latest saved diagram as a self-contained SVG, PNG or editable Excalidraw file without changing state. Default workflow: export SVG and PNG; use excalidraw only when requested. Excalidraw keeps card groups and bound arrows but uses built-in fonts and omits crossing gaps; moved arrows may need bend adjustments. Use get_diagram for Elwing diagram data and apply_diagram_changes to arrange before rendering. Run check_readability first. Requires diagramId and format; no unsaved operations are accepted. Optional background is "transparent" (default) or a hex colour; transparent output has low contrast on dark slides (the title, flowchart outlines and connector labels fade), so pass a light colour such as "#ffffff" when the image will sit on a dark page. Returns structuredContent:{filename,mimeType,width,height,revision,diagramId,background}, a JSON text metadata block and one embedded MCP resource with uri and mimeType. SVG resource.text is UTF-8 XML; Excalidraw resource.text is UTF-8 scene JSON (application/vnd.excalidraw+json, .excalidraw filename); PNG resource.blob is base64 bytes. The elwing://exports/... URI identifies embedded output, not a download endpoint. Dimensions are numeric rendered output dimensions; PNG scales up to 2x subject to 8192 pixels per side and 16 million pixels. Serialize at most 5 MB; LIMIT_EXCEEDED means simplify the diagram or try another format. Export does not repair readability; rendering failures return INVALID_DIAGRAM with a fixed message; do not retry unchanged.' +
+    'Use when the user asks for an image, file, download or shareable picture of a diagram, usually after elwing_check_readability. Render the latest saved diagram as a self-contained SVG, PNG or editable Excalidraw file without changing the diagram. Default workflow: export SVG and PNG; use excalidraw only when requested. Excalidraw keeps card groups and bound arrows but uses built-in fonts and omits crossing gaps; moved arrows may need bend adjustments. Use get_diagram for Elwing diagram data and apply_diagram_changes to arrange before rendering. Run check_readability first. Requires diagramId and format; no unsaved operations are accepted. Optional background is "transparent" (default) or a hex colour; transparent output has low contrast on dark slides (the title, flowchart outlines and connector labels fade), so pass a light colour such as "#ffffff" when the image will sit on a dark page. Returns structuredContent:{filename,mimeType,width,height,revision,diagramId,background}, a JSON text metadata block and one embedded MCP resource with uri and mimeType. SVG resource.text is UTF-8 XML; Excalidraw resource.text is UTF-8 scene JSON (application/vnd.excalidraw+json, .excalidraw filename); PNG resource.blob is base64 bytes. The elwing://exports/... URI identifies this render by revision, encoded background and content hash; it is not a download endpoint. Hosted PNG and SVG exports also return downloadUrl and sha256 when the exact bytes were retained. Only the signed-in owner can download that copy for 24 hours. If your artifact tool supports source_url, set it to downloadUrl to save the original bytes; otherwise use the available file-saving mechanism. If hosted retention fails, the embedded file remains available without downloadUrl. Dimensions are numeric rendered output dimensions; PNG scales up to 2x subject to 8192 pixels per side and 16 million pixels. Serialize at most 5 MB; LIMIT_EXCEEDED means simplify the diagram or try another format. Export does not repair readability; rendering failures return INVALID_DIAGRAM with a fixed message; do not retry unchanged.' +
       readErrors,
     {
       diagramId: id,
@@ -465,7 +477,17 @@ export const toolDefinitions = [
     { diagramId: id },
   ),
 ];
+export type RetainedExport = {
+  path: string;
+  bytes: Buffer;
+  mimeType: string;
+  sha256: string;
+};
 export type Shared = {
+  retainExport?: (
+    owner: Owner,
+    file: RetainedExport,
+  ) => Promise<{ downloadUrl: string; sha256: string } | undefined>;
   store: DiagramStorage;
   profile?: ToolProfile;
   saveExport?: (
@@ -497,7 +519,9 @@ const result = (value: any) => ({
   content: [{ type: 'text' as const, text: JSON.stringify(value) }],
   structuredContent: value,
 });
-// Builds a tool's registration config, including its output schema.
+// Builds a tool's registration config. A named builder rather than an inline literal:
+// the ATC rule mcp-missing-output-schema-typescript (ATC-SGP004) reports every inline
+// registerTool config that has inputSchema, even when outputSchema sits beside it.
 function registration(definition: ToolDefinition, profile: ToolProfile) {
   return {
     description: definition.description,
@@ -650,12 +674,13 @@ export function buildRouter(owner: Owner, shared: Shared) {
             }
             const { data, ...rest } = rendered;
             const metadata = { ...rest, background };
+            const bytes = Buffer.from(data, 'base64');
+            const sha256 = createHash('sha256').update(bytes).digest('hex');
+            const path = `/exports/${args.diagramId}/${record.revision}/${encodeURIComponent(background)}/${sha256.slice(0, 12)}/${metadata.filename}`;
             const resource = {
-              uri: `elwing://exports/${args.diagramId}/${record.revision}/${metadata.filename}`,
+              uri: `elwing:/${path}`,
               mimeType: metadata.mimeType,
-              ...(args.format !== 'png'
-                ? { text: Buffer.from(data, 'base64').toString('utf8') }
-                : { blob: data }),
+              ...(args.format !== 'png' ? { text: bytes.toString('utf8') } : { blob: data }),
             };
             const output = {
               ...result({ ...metadata, revision: record.revision, diagramId: args.diagramId }),
@@ -672,6 +697,36 @@ export function buildRouter(owner: Owner, shared: Shared) {
                 'LIMIT_EXCEEDED',
                 'Export exceeds 5 MB. Simplify the diagram or try another format.',
               );
+            if (shared.retainExport && (args.format === 'png' || args.format === 'svg')) {
+              const download = await shared.retainExport(owner, {
+                path,
+                bytes,
+                mimeType: metadata.mimeType,
+                sha256,
+              });
+              if (download) {
+                const withDownload = {
+                  ...output,
+                  structuredContent: { ...output.structuredContent, ...download },
+                  content: [
+                    {
+                      type: 'text' as const,
+                      text: JSON.stringify({
+                        ...metadata,
+                        revision: record.revision,
+                        diagramId: args.diagramId,
+                        ...download,
+                      }),
+                    },
+                    ...output.content.slice(1),
+                  ],
+                };
+                // Optional download metadata must not reject a valid embedded export.
+                // A retained copy without an advertised URL expires through the S3 lifecycle.
+                if (Buffer.byteLength(JSON.stringify(withDownload)) <= 5 * 1024 * 1024)
+                  Object.assign(output, withDownload);
+              }
+            }
             if (shared.saveExport) {
               const filePath = await shared.saveExport(
                 record,
@@ -685,6 +740,11 @@ export function buildRouter(owner: Owner, shared: Shared) {
                 text: JSON.stringify({ ...metadata, revision: record.revision, filePath }),
               };
             }
+            if (Buffer.byteLength(JSON.stringify(output)) > 5 * 1024 * 1024)
+              throw new StoreError(
+                'LIMIT_EXCEEDED',
+                'Export exceeds 5 MB. Simplify the diagram or try another format.',
+              );
             return output;
           }
           default:

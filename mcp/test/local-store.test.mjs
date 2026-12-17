@@ -183,3 +183,33 @@ test('independent processes serialize identical mutations and recover a dead own
   for (const result of results) assert.deepEqual(result, results[0]);
   assert.equal((await store.list(owner)).items.length, 1);
 });
+
+// A diagram saved with an upper-case edge colour reports no change for a no-op or same-colour edit.
+test('stored upper-case edge colours do not count as a change', async (t) => {
+  const { store, owner, directory } = await localFixture(t);
+  const made = await store.create(owner, { title: 'Older', mutationId: randomUUID() });
+  const built = await store.apply(owner, {
+    diagramId: made.diagramId,
+    expectedRevision: made.revision,
+    mutationId: randomUUID(),
+    operations: [
+      { op: 'upsert_node', id: 'worker', service: 'lambda', name: 'Worker' },
+      { op: 'upsert_node', id: 'bucket', service: 's3', name: 'Archive' },
+      { op: 'upsert_edge', id: 'save', source: 'worker', target: 'bucket', verb: 'writes to' },
+    ],
+  });
+  const file = join(directory, 'diagrams', made.diagramId, 'diagram.json');
+  const saved = JSON.parse(await readFile(file, 'utf8'));
+  saved.edges[0].color = '#C2410C';
+  await writeFile(file, JSON.stringify(saved));
+  for (const operations of [[], [{ op: 'set_edge_color', id: 'save', color: '#c2410c' }]]) {
+    const result = await store.apply(owner, {
+      diagramId: made.diagramId,
+      expectedRevision: built.revision,
+      mutationId: randomUUID(),
+      operations,
+    });
+    assert.equal(result.changed, false);
+    assert.equal(result.revision, built.revision);
+  }
+});

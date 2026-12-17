@@ -27947,7 +27947,7 @@ function connectorEdges(edges) {
   }
   return edges.flatMap((edge) => {
     const pair = pairs.get(JSON.stringify([edge.source, edge.target]));
-    if (pair?.["reads from"] && pair["reads from"].color === pair["writes to"]?.color && pair?.["writes to"] && JSON.stringify(pair["reads from"].waypoints) === JSON.stringify(pair["writes to"].waypoints)) {
+    if (pair?.["reads from"] && pair["reads from"].color?.toLowerCase() === pair["writes to"]?.color?.toLowerCase() && pair?.["writes to"] && JSON.stringify(pair["reads from"].waypoints) === JSON.stringify(pair["writes to"].waypoints)) {
       if (edge === pair["writes to"]) return [];
       if (edge === pair["reads from"])
         return [
@@ -39058,6 +39058,11 @@ function removeNode(doc, id2) {
   doc.edges = doc.edges.filter((e) => e.source !== id2 && e.target !== id2);
   sizeGroups(doc);
 }
+function normalizeEdgeColors(doc) {
+  for (const edge of doc?.edges ?? [])
+    if (typeof edge?.color === "string") edge.color = edge.color.toLowerCase();
+  return doc;
+}
 function validateDocument(doc, services2) {
   validateDocumentShape(doc);
   const ids = /* @__PURE__ */ new Set(), validatedIcons = /* @__PURE__ */ new Set();
@@ -39112,6 +39117,7 @@ function validateImportedRelationships(edges, ids, nodes) {
       (key2) => edge[key2] !== void 0 && (!["custom", "flow"].includes(edge.verb) || !attachmentSides.includes(edge[key2]))
     ) || edge.connectionType !== void 0 && (edge.verb !== "custom" || typeof edge.connectionType !== "string" || !["flow", "read", "write", "reference"].includes(edge.connectionType)))
       throw Error("Invalid relationship in diagram.");
+    if (edge.color !== void 0) edge.color = edge.color.toLowerCase();
     edgeIds.add(edge.id);
     combinations.add(key);
   }
@@ -39213,6 +39219,13 @@ var fail = (message) => {
   throw Error(message);
 };
 var find = (items, id2, kind) => items.find((item) => item.id === id2) || fail(`${kind} ${id2} does not exist. Read the current diagram before editing.`);
+function setEdgeColor(edge, color) {
+  if (color === void 0) return;
+  if (color === null) return void delete edge.color;
+  edge.color = normalizeBadgeColor(color) ?? fail(
+    "Invalid connection colour. Use a hex colour such as #c2410c or #c41, or null for the default colour."
+  );
+}
 var semanticNode = (node2) => JSON.stringify([node2?.service, node2?.resourceType]);
 function applyOperations(original, operations, serviceIds) {
   const diagram = structuredClone(original);
@@ -39253,9 +39266,15 @@ function applyOperations(original, operations, serviceIds) {
         );
       else
         addRelationship(diagram, args2.source, args2.verb, args2.target, args2.id, args2.label, sides);
+      setEdgeColor(
+        diagram.edges.find((edge) => edge.id === args2.id),
+        args2.color
+      );
     } else if (op === "remove_edge") {
       find(diagram.edges, args2.id, "Connection");
       diagram.edges = diagram.edges.filter((edge) => edge.id !== args2.id);
+    } else if (op === "set_edge_color") {
+      setEdgeColor(find(diagram.edges, args2.id, "Connection"), args2.color);
     } else if (op === "set_group") {
       let group = diagram.nodes.find((node2) => node2.id === args2.id);
       if (group && !isGroup(group)) fail("The group ID already belongs to a resource.");
@@ -39288,9 +39307,10 @@ function applyOperations(original, operations, serviceIds) {
   sizeGroups(diagram);
   validateDocument(diagram, serviceIds);
   const nodes = new Map(diagram.nodes.map((node2) => [node2.id, node2]));
+  const notation = ({ color, ...rest } = {}) => JSON.stringify(rest);
   for (const edge of diagram.edges) {
     const old = previousEdges.get(edge.id);
-    if (JSON.stringify(old) !== JSON.stringify(edge) || semanticNode(nodes.get(edge.source)) !== semanticNode(previousNodes.get(edge.source)) || semanticNode(nodes.get(edge.target)) !== semanticNode(previousNodes.get(edge.target))) {
+    if (notation(old) !== notation(edge) || semanticNode(nodes.get(edge.source)) !== semanticNode(previousNodes.get(edge.source)) || semanticNode(nodes.get(edge.target)) !== semanticNode(previousNodes.get(edge.target))) {
       const issue2 = relationshipIssue(nodes.get(edge.source), edge.verb, nodes.get(edge.target));
       if (issue2) fail(issue2);
     }
@@ -39308,6 +39328,9 @@ var object3 = (properties, required2 = Object.keys(properties)) => ({
 });
 var coordinate = { type: "number", minimum: -1e5, maximum: 1e5 };
 var optionalId = { anyOf: [text(), { type: "null" }] };
+var edgeColor = {
+  anyOf: [{ type: "string", pattern: "^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$" }, { type: "null" }]
+};
 var operation = (op, properties, required2 = Object.keys(properties)) => object3({ op: { const: op }, ...properties }, ["op", ...required2]);
 var operationsSchema = {
   type: "array",
@@ -39354,11 +39377,13 @@ var operationsSchema = {
           verb: text(240),
           label: text(240),
           sourceSide: { enum: ["auto", "top", "bottom", "left", "right"] },
-          targetSide: { enum: ["auto", "top", "bottom", "left", "right"] }
+          targetSide: { enum: ["auto", "top", "bottom", "left", "right"] },
+          color: edgeColor
         },
         ["id", "source", "target", "verb"]
       ),
       operation("remove_edge", { id: text() }),
+      operation("set_edge_color", { id: text(), color: edgeColor }),
       operation("set_group", {
         id: text(),
         name: text(60),
@@ -39481,6 +39506,7 @@ function validate2(document, serviceIds) {
   }
 }
 function applyDocument(original, operations, serviceIds) {
+  normalizeEdgeColors(original);
   let document;
   try {
     document = applyOperations(original, operations, serviceIds);
@@ -41244,6 +41270,9 @@ function createExporter(assetRoot = engineCatalogRoot(), fontPath = fileURLToPat
   };
 }
 
+// mcp/src/tools.ts
+import { createHash as createHash2 } from "node:crypto";
+
 // mcp/node_modules/@modelcontextprotocol/server/dist/index.mjs
 var DEFAULT_MAX_REQUEST_BODY_SIZE = 4 * 1024 * 1024;
 var _defaultValidator;
@@ -41392,6 +41421,7 @@ Choose a technically sensible architecture first, then express its operations us
 Custom edges may include optional sourceSide and targetSide: "auto", "top", "bottom", "left", or "right". Auto or omission uses the renderer's defaults. Preserve existing side choices unless the user asks to change them; leave new connections on Auto unless a side is requested. Preserve any existing connectionType value on unchanged custom edges, but do not add it to new edges.
 Existing edges can be retained unchanged. New documented edges must pass the catalog and selected resource type rules.
 Keep every new or edited connection label to three words or fewer, including custom labels. Use concise operation names such as "reads from", "stores content", or "authenticates users". Explain additional connection details to the user. Preserve labels on unchanged existing edges.
+Any edge may carry an optional color, a six-digit hex value such as "#c2410c", stored in lower case; without one it draws in the default grey. Edit operations (upsert_edge, set_edge_color) also accept the short form #RGB, but edges in a create_diagram document need all six digits. Colour edges only when the user asks, or to tell apart flows the user wants distinguished; never as the only carrier of meaning. Preserve existing colours on unchanged edges; color:null removes one. A reads from and writes to pair between the same two resources draws as one connector only while both have the same colour.
 Omit resourceType for new nodes unless the user explicitly requests resource-level granularity. A service name alone does not request a subtype. Subtypes have much narrower relationship approvals than their parent services. If a correction identifies an optional subtype as the only obstacle to a valid service-level connection, use general service nodes (omit resourceType), unless that specific subtype was requested. Keep existing subtypes when editing unrelated content.
 A resource card (AWS service or custom, never a group) may carry an optional badge:{label, color?}, shown as a small pill centred on the card's top-right corner. label is 1\u201312 characters and displays in upper case; color is a hex value such as "#1d8102" (#RRGGBB or #RGB, green #1d8102 when omitted). Text colour is chosen automatically for contrast. Suggested colours: green #1d8102 for new, amber #9a5b00 for changed, red #d13212 for removed.
 Use badges only when a diagram shows both new and existing architecture, and then badge only the new (or changed or removed) parts, for example badge:{label:"NEW"} on proposed resources added to an existing system. Never badge every resource in a wholly new or greenfield diagram. Always add badges when the user asks for them. Preserve existing badges unless the request changes them; badge:null removes one. A badge overhangs its card's top-right corner, so leave about 40 extra pixels to the right of a badged card when placing cards by hand.
@@ -41509,7 +41539,9 @@ var outputSchemas = {
       revision: integer2,
       diagramId: text2,
       background: text2,
-      filePath: text2
+      filePath: text2,
+      downloadUrl: text2,
+      sha256: text2
     },
     ["filename", "mimeType", "width", "height", "revision", "diagramId", "background"]
   ),
@@ -41541,8 +41573,9 @@ documentedOperations.description = 'Required ordered array of 0\u20131200 operat
 var operationHelp = {
   upsert_node: 'Create or patch one resource card or flow chart shape (service "flowchart" with shape) by stable element ID. New nodes require service; omitted new name defaults to id and x/y to 0. Existing fields are preserved when omitted. Use set_group for containers; null groupId/resourceType/badge clears the field.',
   remove_node: "Remove an existing resource or group and its incident edges. Removing a group preserves member nodes and clears their membership. Missing element IDs fail the whole batch.",
-  upsert_edge: 'Create or update a directed relationship between two different existing nodes. Standard verbs must match catalog-approved source/verb/target combinations; invalid or duplicate relationships fail the batch. Edges touching flowchart shapes use verb "flow" with an optional label. The engine accepts custom notation with a nonblank label without checking catalog relationships; the design rules still prohibit using it to disguise an invalid AWS relationship.',
+  upsert_edge: 'Create or update a directed relationship between two different existing nodes. Standard verbs must match catalog-approved source/verb/target combinations; invalid or duplicate relationships fail the batch. Edges touching flowchart shapes use verb "flow" with an optional label. The engine accepts custom notation with a nonblank label without checking catalog relationships; the design rules still prohibit using it to disguise an invalid AWS relationship. Optional color sets the line colour; omission keeps an existing colour and null clears it. Use set_edge_color to recolour without restating the relationship.',
   remove_edge: "Remove one existing relationship by its stable edge ID. A missing edge fails the whole batch.",
+  set_edge_color: "Set or clear the colour of one existing edge by ID without changing its endpoints, verb, label, sides or bends. Works on every existing edge, including retained edges the catalog no longer documents. A missing edge fails the whole batch.",
   set_group: "Create or rename a group and replace its complete membership list. Members must be existing non-group nodes; nested groups and IDs already used by a resource are rejected. Bounds are calculated automatically.",
   move_group: "Move an existing group and translate all its members by the same displacement. x/y specify the new group origin, not a relative offset. Missing or non-group IDs fail.",
   rename_diagram: "Change this diagram title; use create_diagram to make a separate diagram instead.",
@@ -41579,10 +41612,15 @@ var operationFields = {
     id: 'Required existing resource-node or group ID string, 1\u2013100 characters, e.g. "processor"; not a display name or diagramId. No default. Missing IDs reject the batch. Removes incident edges; deleting a group leaves its member nodes ungrouped.'
   },
   upsert_edge: {
-    id: 'Required stable edge ID string, 1\u2013100 characters, e.g. "save"; not a node ID, label or diagramId. Choose a new ID to create an edge, or use its current ID to update it. No default. IDs are unique among edges; source, target and verb are required on every update.'
+    id: 'Required stable edge ID string, 1\u2013100 characters, e.g. "save"; not a node ID, label or diagramId. Choose a new ID to create an edge, or use its current ID to update it. No default. IDs are unique among edges; source, target and verb are required on every update.',
+    color: 'Line colour as a hex string, #RRGGBB or #RGB, e.g. "#c2410c", stored as lower-case six digits, or null to remove it. Colours the line, arrowhead and label in SVG, PNG and Excalidraw exports. Omission preserves an existing colour or leaves a new edge on the default grey #718894. A reads from/writes to pair between the same resources combines into one connector only when both colours match. Choose a colour that contrasts with the export background.'
   },
   remove_edge: {
     id: 'Required existing edge ID string, 1\u2013100 characters, e.g. "save"; not a node ID, label or diagramId. No default. A missing edge ID rejects the batch; endpoint nodes remain.'
+  },
+  set_edge_color: {
+    id: 'Required existing edge ID string, 1\u2013100 characters, e.g. "save"; not a node ID, label or diagramId. No default. A missing edge ID rejects the batch. Only the colour changes.',
+    color: 'Line colour as a hex string, #RRGGBB or #RGB, e.g. "#c2410c", stored as lower-case six digits, or null to restore the default grey #718894. No default. Colours the line, arrowhead and label in SVG, PNG and Excalidraw exports. A reads from/writes to pair between the same resources combines into one connector only when both colours match. Choose a colour that contrasts with the export background.'
   },
   set_group: {
     id: 'Required stable group ID string, 1\u2013100 characters, e.g. "backend"; not its display name or diagramId. Choose a new ID to create a group, or use its current ID to replace its name and membership. No default. An ID already belonging to a resource node is rejected.',
@@ -41675,7 +41713,7 @@ var toolDefinitions = [
             description: "Required array of 0\u20131000 directed edge objects; no default for import. Empty example: []. Endpoint IDs must identify nodes in this document.",
             items: {
               type: "object",
-              description: 'Edge object in an Elwing diagram document (format version 1); e.g. {"id":"save","source":"processor","target":"bucket","verb":"writes to"}. Required: id (unique nonempty edge ID string), source/target (distinct existing node IDs), verb (supported relationship string). For custom verb, label is required (nonblank text, 1\u2013240 characters); flow edges (required on any edge touching a flowchart shape) may carry an optional label; other edges cannot carry label. Optional: sourceSide/targetSide (custom/flow-only auto/top/bottom/left/right, automatic if omitted), connectionType (custom-only flow/read/write/reference, flow when omitted), waypoints (up to 100 {x,y} finite canvas points in -100000..100000; e.g. [{"x":120,"y":80}]), color (six-digit hex string, e.g. "#123abc"). Omitted bends/sizing use engine defaults. Duplicate connections are rejected. Import validation preserves supported existing verbs; catalog guides new relationships.'
+              description: 'Edge object in an Elwing diagram document (format version 1); e.g. {"id":"save","source":"processor","target":"bucket","verb":"writes to"}. Required: id (unique nonempty edge ID string), source/target (distinct existing node IDs), verb (supported relationship string). For custom verb, label is required (nonblank text, 1\u2013240 characters); flow edges (required on any edge touching a flowchart shape) may carry an optional label; other edges cannot carry label. Optional: sourceSide/targetSide (custom/flow-only auto/top/bottom/left/right, automatic if omitted), connectionType (custom-only flow/read/write/reference, flow when omitted), waypoints (up to 100 {x,y} finite canvas points in -100000..100000; e.g. [{"x":120,"y":80}]), color (six-digit hex string, e.g. "#123abc", stored in lower case; the short #RGB form is accepted only by edit operations). Omitted bends/sizing use engine defaults. Duplicate connections are rejected. Import validation preserves supported existing verbs; catalog guides new relationships.'
             }
           }
         },
@@ -41712,7 +41750,7 @@ var toolDefinitions = [
   ),
   tool(
     "apply_diagram_changes",
-    "Use when the user asks to add, change, connect, group, move, rename or rearrange diagram content. Edit one existing diagram using an ordered, all-or-nothing operation batch; use create_diagram for a new diagram and delete_diagram for whole-diagram deletion. First read readability_guide, relevant catalog entries and get_diagram. All four inputs are required: diagramId, expectedRevision, mutationId and operations. Maximum 1200 operations and 2 MB; invalid operations roll back the entire batch. Upserts preserve unspecified node fields/icons; remove_node also removes incident edges but preserves group members. set_group replaces membership; move_group translates members; arrange explicitly repositions the whole diagram. Returns {diagramId:string,revision:integer,changed:boolean,operationsApplied:integer} as structuredContent and JSON text. Empty/no-op batches return changed:false and unchanged revision. Run check_readability after arranging, then export. Relationship errors include repair guidance and allowed verbs; never disguise invalid AWS relationships as custom. Stale revision returns CONFLICT with currentRevision when available." + readErrors + writeErrors,
+    "Use when the user asks to add, change, connect, recolour, group, move, rename or rearrange diagram content. Edit one existing diagram using an ordered, all-or-nothing operation batch; use create_diagram for a new diagram and delete_diagram for whole-diagram deletion. First read readability_guide, relevant catalog entries and get_diagram. All four inputs are required: diagramId, expectedRevision, mutationId and operations. Maximum 1200 operations and 2 MB; invalid operations roll back the entire batch. Upserts preserve unspecified node fields/icons; remove_node also removes incident edges but preserves group members. set_group replaces membership; move_group translates members; arrange explicitly repositions the whole diagram. set_edge_color changes only the colour of an edge. Returns {diagramId:string,revision:integer,changed:boolean,operationsApplied:integer} as structuredContent and JSON text. Empty/no-op batches return changed:false and unchanged revision. Run check_readability after arranging, then export. Relationship errors include repair guidance and allowed verbs; never disguise invalid AWS relationships as custom. Stale revision returns CONFLICT with currentRevision when available." + readErrors + writeErrors,
     { diagramId: id, expectedRevision, mutationId, operations: documentedOperations },
     void 0,
     false
@@ -41755,7 +41793,7 @@ var toolDefinitions = [
   ),
   tool(
     "export_diagram",
-    'Use when the user asks for an image, file, download or shareable picture of a diagram, usually after elwing_check_readability. Render the latest saved diagram as a self-contained SVG, PNG or editable Excalidraw file without changing state. Default workflow: export SVG and PNG; use excalidraw only when requested. Excalidraw keeps card groups and bound arrows but uses built-in fonts and omits crossing gaps; moved arrows may need bend adjustments. Use get_diagram for Elwing diagram data and apply_diagram_changes to arrange before rendering. Run check_readability first. Requires diagramId and format; no unsaved operations are accepted. Optional background is "transparent" (default) or a hex colour; transparent output has low contrast on dark slides (the title, flowchart outlines and connector labels fade), so pass a light colour such as "#ffffff" when the image will sit on a dark page. Returns structuredContent:{filename,mimeType,width,height,revision,diagramId,background}, a JSON text metadata block and one embedded MCP resource with uri and mimeType. SVG resource.text is UTF-8 XML; Excalidraw resource.text is UTF-8 scene JSON (application/vnd.excalidraw+json, .excalidraw filename); PNG resource.blob is base64 bytes. The elwing://exports/... URI identifies embedded output, not a download endpoint. Dimensions are numeric rendered output dimensions; PNG scales up to 2x subject to 8192 pixels per side and 16 million pixels. Serialize at most 5 MB; LIMIT_EXCEEDED means simplify the diagram or try another format. Export does not repair readability; rendering failures return INVALID_DIAGRAM with a fixed message; do not retry unchanged.' + readErrors,
+    'Use when the user asks for an image, file, download or shareable picture of a diagram, usually after elwing_check_readability. Render the latest saved diagram as a self-contained SVG, PNG or editable Excalidraw file without changing the diagram. Default workflow: export SVG and PNG; use excalidraw only when requested. Excalidraw keeps card groups and bound arrows but uses built-in fonts and omits crossing gaps; moved arrows may need bend adjustments. Use get_diagram for Elwing diagram data and apply_diagram_changes to arrange before rendering. Run check_readability first. Requires diagramId and format; no unsaved operations are accepted. Optional background is "transparent" (default) or a hex colour; transparent output has low contrast on dark slides (the title, flowchart outlines and connector labels fade), so pass a light colour such as "#ffffff" when the image will sit on a dark page. Returns structuredContent:{filename,mimeType,width,height,revision,diagramId,background}, a JSON text metadata block and one embedded MCP resource with uri and mimeType. SVG resource.text is UTF-8 XML; Excalidraw resource.text is UTF-8 scene JSON (application/vnd.excalidraw+json, .excalidraw filename); PNG resource.blob is base64 bytes. The elwing://exports/... URI identifies this render by revision, encoded background and content hash; it is not a download endpoint. Hosted PNG and SVG exports also return downloadUrl and sha256 when the exact bytes were retained. Only the signed-in owner can download that copy for 24 hours. If your artifact tool supports source_url, set it to downloadUrl to save the original bytes; otherwise use the available file-saving mechanism. If hosted retention fails, the embedded file remains available without downloadUrl. Dimensions are numeric rendered output dimensions; PNG scales up to 2x subject to 8192 pixels per side and 16 million pixels. Serialize at most 5 MB; LIMIT_EXCEEDED means simplify the diagram or try another format. Export does not repair readability; rendering failures return INVALID_DIAGRAM with a fixed message; do not retry unchanged.' + readErrors,
     {
       diagramId: id,
       format: {
@@ -41946,10 +41984,13 @@ function buildRouter(owner, shared) {
             }
             const { data, ...rest } = rendered;
             const metadata2 = { ...rest, background };
+            const bytes = Buffer.from(data, "base64");
+            const sha256 = createHash2("sha256").update(bytes).digest("hex");
+            const path = `/exports/${args2.diagramId}/${record2.revision}/${encodeURIComponent(background)}/${sha256.slice(0, 12)}/${metadata2.filename}`;
             const resource = {
-              uri: `elwing://exports/${args2.diagramId}/${record2.revision}/${metadata2.filename}`,
+              uri: `elwing:/${path}`,
               mimeType: metadata2.mimeType,
-              ...args2.format !== "png" ? { text: Buffer.from(data, "base64").toString("utf8") } : { blob: data }
+              ...args2.format !== "png" ? { text: bytes.toString("utf8") } : { blob: data }
             };
             const output = {
               ...result({ ...metadata2, revision: record2.revision, diagramId: args2.diagramId }),
@@ -41966,6 +42007,34 @@ function buildRouter(owner, shared) {
                 "LIMIT_EXCEEDED",
                 "Export exceeds 5 MB. Simplify the diagram or try another format."
               );
+            if (shared.retainExport && (args2.format === "png" || args2.format === "svg")) {
+              const download = await shared.retainExport(owner, {
+                path,
+                bytes,
+                mimeType: metadata2.mimeType,
+                sha256
+              });
+              if (download) {
+                const withDownload = {
+                  ...output,
+                  structuredContent: { ...output.structuredContent, ...download },
+                  content: [
+                    {
+                      type: "text",
+                      text: JSON.stringify({
+                        ...metadata2,
+                        revision: record2.revision,
+                        diagramId: args2.diagramId,
+                        ...download
+                      })
+                    },
+                    ...output.content.slice(1)
+                  ]
+                };
+                if (Buffer.byteLength(JSON.stringify(withDownload)) <= 5 * 1024 * 1024)
+                  Object.assign(output, withDownload);
+              }
+            }
             if (shared.saveExport) {
               const filePath = await shared.saveExport(
                 record2,
@@ -41979,6 +42048,11 @@ function buildRouter(owner, shared) {
                 text: JSON.stringify({ ...metadata2, revision: record2.revision, filePath })
               };
             }
+            if (Buffer.byteLength(JSON.stringify(output)) > 5 * 1024 * 1024)
+              throw new StoreError(
+                "LIMIT_EXCEEDED",
+                "Export exceeds 5 MB. Simplify the diagram or try another format."
+              );
             return output;
           }
           default:
